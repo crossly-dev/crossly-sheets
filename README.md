@@ -215,6 +215,12 @@ the project into a card-based Workspace add-on, which needs a homepage trigger a
 - [`@crossly/sdk`](https://github.com/crossly-dev/crossly-sdk): the TypeScript SDK
 - [crossly-recipes](https://github.com/crossly-dev/crossly-recipes): ready-to-import automations
 
+## Links
+
+- [Create a free Crossly account](https://crossly.net/register)
+- [API quickstart](https://crossly.net/docs/api-quickstart)
+- [All Crossly developer tools](https://github.com/crossly-dev)
+
 ## License
 
 [MIT](LICENSE)
