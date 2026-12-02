@@ -24,9 +24,16 @@ jobs:
         run: |
           node -e '
             const m = require("./appsscript.json");
-            const want = ["spreadsheets.currentonly", "script.external_request", "script.container.ui"].map((s) => "https://www.googleapis.com/auth/" + s);
+            const want = [
+              "script.external_request", "script.locale",
+              "gmail.addons.execute", "gmail.addons.current.message.readonly",
+              "drive.addons.metadata.readonly", "drive.file",
+              "calendar.addons.execute", "documents.currentonly", "spreadsheets.currentonly",
+            ].map((s) => "https://www.googleapis.com/auth/" + s);
             if (m.runtimeVersion !== "V8") throw new Error("runtimeVersion must be V8");
             if (JSON.stringify([...m.oauthScopes].sort()) !== JSON.stringify([...want].sort())) throw new Error("unexpected oauthScopes");
+            if (JSON.stringify(m.urlFetchWhitelist) !== JSON.stringify(["https://crossly.net/"])) throw new Error("urlFetchWhitelist must be crossly.net only");
+            if (!m.addOns || !m.addOns.common) throw new Error("addOns.common missing");
             console.log("manifest ok");'
       - run: npm run lint
       - run: npm test

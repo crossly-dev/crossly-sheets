@@ -1,30 +1,50 @@
 /**
- * Crossly for Google Sheets — Apps Script glue.
+ * Crossly for Google Workspace — shared Apps Script glue: HTTP, the
+ * spreadsheet pull/push used by the Sheets side panel, and the legacy editor
+ * add-on menu (see README → "Editor add-on vs Workspace add-on").
  *
- * Every Apps Script global is read in exactly one place, `crosslyEnv_()`, so
- * the tests can run this file in a sandbox with mocks. The token lives only in
- * the current user's UserProperties: it is never written to a cell, a note, a
+ * Every Apps Script global this file needs is read in exactly one place,
+ * `crosslyEnv_()`, so the tests can run it in a sandbox with mocks. Credentials
+ * live only in the current user's UserProperties: never in a cell, a note, a
  * document property or a log line.
  */
-/* global CrosslyCore, SpreadsheetApp, UrlFetchApp, PropertiesService, Utilities */
+/* global CrosslyCore, SpreadsheetApp, UrlFetchApp, PropertiesService, Utilities, crosslyOAuthService_ */
 /* exported onOpen, onInstall, crosslySetToken, crosslyClearToken, crosslyPullInventory,
-   crosslyPullListings, crosslyPullOrders, crosslyPullSales, crosslyPushStock, crosslyPushPrices */
+   crosslyPullListings, crosslyPullOrders, crosslyPullSales, crosslyPushStock, crosslyPushPrices, crosslyCall_ */
 
 var CROSSLY_TOKEN_KEY = 'CROSSLY_PAT';
 var CROSSLY_SNAPSHOT_PREFIX = '_crossly_snapshot_';
 
+/**
+ * The one place the Apps Script services are read. `spreadsheet` and `ui` are
+ * getters because a Workspace add-on card running in Gmail, Drive or Calendar
+ * has no spreadsheet, and `SpreadsheetApp.getUi()` throws outside the editor menu.
+ */
 function crosslyEnv_() {
-  return {
-    spreadsheet: SpreadsheetApp.getActiveSpreadsheet(),
-    ui: SpreadsheetApp.getUi(),
+  var env = {
     fetch: function (url, params) {
       return UrlFetchApp.fetch(url, params);
     },
     userProps: PropertiesService.getUserProperties(),
+    scriptProps: PropertiesService.getScriptProperties(),
     sleep: function (ms) {
       Utilities.sleep(ms);
     },
+    oauth: function () {
+      return crosslyOAuthService_(env);
+    },
   };
+  Object.defineProperty(env, 'spreadsheet', {
+    get: function () {
+      return SpreadsheetApp.getActiveSpreadsheet();
+    },
+  });
+  Object.defineProperty(env, 'ui', {
+    get: function () {
+      return SpreadsheetApp.getUi();
+    },
+  });
+  return env;
 }
 
 // ── Menu ────────────────────────────────────────────────────────────────
@@ -89,10 +109,26 @@ function crosslyRequest_(env, token, method, path, options) {
   }
 }
 
+/**
+ * The bearer token for the next call: the OAuth access token when the user
+ * signed in with Crossly (refreshed by the OAuth2 library when it expires),
+ * else the Personal Access Token they pasted.
+ */
 function crosslyRequireToken_(env) {
+  var oauth = env.oauth ? env.oauth() : null;
+  if (oauth && oauth.hasAccess()) return oauth.getAccessToken();
   var token = env.userProps.getProperty(CROSSLY_TOKEN_KEY);
-  if (!token) throw new Error('No Crossly API token yet. Open Crossly → Set API token… first.');
+  if (!token) {
+    var err = new Error('Not signed in to Crossly yet. Open the Crossly side panel and sign in, or use Crossly → Set API token… first.');
+    err.code = 'crossly_signed_out';
+    throw err;
+  }
   return token;
+}
+
+/** One authenticated API call: token lookup + crosslyRequest_. */
+function crosslyCall_(env, method, path, options) {
+  return crosslyRequest_(env, crosslyRequireToken_(env), method, path, options);
 }
 
 // ── Token ───────────────────────────────────────────────────────────────

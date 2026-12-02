@@ -2,7 +2,7 @@
 /**
  * Runs src/*.js the way Apps Script does (one shared global scope) inside a
  * node:vm context whose SpreadsheetApp / UrlFetchApp / PropertiesService /
- * Utilities are in-memory fakes.
+ * Utilities / CardService / GmailApp are in-memory fakes.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -69,10 +69,78 @@ class FakeSheet {
   }
 }
 
-function makeEnv({ routes = [], token } = {}) {
+/**
+ * CardService fake: every `newX()` returns a node that records each builder
+ * call and returns itself, so a card is a tree of { kind, calls } that tests
+ * can search for text and actions. Enums (CardService.TextButtonStyle.FILLED…)
+ * resolve to their own names.
+ */
+function makeCardService() {
+  const node = (kind) => {
+    const target = { kind, calls: [] };
+    const proxy = new Proxy(target, {
+      get(t, prop) {
+        if (prop in t || typeof prop === 'symbol') return t[prop];
+        return (...args) => {
+          t.calls.push([prop, args]);
+          return proxy;
+        };
+      },
+    });
+    return proxy;
+  };
+  const enumOf = (name) => new Proxy({}, { get: (t, k) => name + '.' + String(k) });
+  return new Proxy(
+    {},
+    {
+      get(t, prop) {
+        if (typeof prop === 'string' && prop.startsWith('new')) return () => node(prop.slice(3));
+        return enumOf(prop);
+      },
+    },
+  );
+}
+
+/** Every string anywhere in a card tree (titles, texts, labels, parameters). */
+function cardText(n, out = []) {
+  if (n === null || n === undefined) return out;
+  if (typeof n === 'string') out.push(n);
+  else if (Array.isArray(n)) n.forEach((x) => cardText(x, out));
+  else if (typeof n === 'object' && n.calls) n.calls.forEach(([, args]) => cardText(args, out));
+  else if (typeof n === 'object') Object.values(n).forEach((x) => cardText(x, out));
+  return out.filter(Boolean);
+}
+
+/** Every Action in a card tree: [{ fn, params }]. */
+function cardActions(n, out = []) {
+  if (!n || typeof n !== 'object') return out;
+  if (Array.isArray(n)) {
+    n.forEach((x) => cardActions(x, out));
+    return out;
+  }
+  if (n.calls) {
+    if (n.kind === 'Action') {
+      const fn = n.calls.find((c) => c[0] === 'setFunctionName');
+      const params = n.calls.find((c) => c[0] === 'setParameters');
+      out.push({ fn: fn && fn[1][0], params: (params && params[1][0]) || {} });
+    }
+    n.calls.forEach(([, args]) => cardActions(args, out));
+  }
+  return out;
+}
+
+/** A Workspace add-on event object with form inputs and parameters. */
+function addonEvent({ params = {}, inputs = {}, gmail, drive, timeZone } = {}) {
+  const formInputs = {};
+  for (const [k, v] of Object.entries(inputs)) formInputs[k] = { stringInputs: { value: [String(v)] } };
+  return { commonEventObject: { parameters: params, formInputs, timeZone }, gmail, drive };
+}
+
+function makeEnv({ routes = [], token, scriptProps = {}, message, globals = {} } = {}) {
   const sheets = new Map();
   const props = new Map();
   if (token) props.set('CROSSLY_PAT', token);
+  const sprops = new Map(Object.entries(scriptProps));
   const calls = [];
   const sleeps = [];
   const alerts = [];
@@ -110,7 +178,7 @@ function makeEnv({ routes = [], token } = {}) {
   /** routes: [{ method, match: RegExp|string, respond: (url, params, n) => ({ status, body, headers }) }] */
   const UrlFetchApp = {
     fetch(url, params) {
-      calls.push({ url, method: params.method, headers: params.headers, body: params.payload ? JSON.parse(params.payload) : undefined });
+      calls.push({ url, method: params.method, headers: params.headers, body: typeof params.payload === 'string' ? JSON.parse(params.payload) : params.payload });
       const route = routes.find((r) => r.method === params.method && (typeof r.match === 'string' ? url === r.match : r.match.test(url)));
       if (!route) throw new Error('unrouted ' + params.method + ' ' + url);
       route.n = (route.n || 0) + 1;
@@ -124,26 +192,42 @@ function makeEnv({ routes = [], token } = {}) {
     },
   };
 
+  const store = (map) => ({
+    getProperty: (k) => (map.has(k) ? map.get(k) : null),
+    setProperty: (k, v) => map.set(k, v),
+    deleteProperty: (k) => map.delete(k),
+  });
+  const gmailCalls = [];
+  const GmailApp = {
+    setCurrentMessageAccessToken: (t) => gmailCalls.push(['token', t]),
+    getMessageById: (id) => {
+      gmailCalls.push(['get', id]);
+      const m = message || { from: '', subject: '', body: '' };
+      return { getFrom: () => m.from, getSubject: () => m.subject, getPlainBody: () => m.body };
+    },
+  };
+
   const context = vm.createContext({
     SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet, getUi: () => ui },
     UrlFetchApp,
-    PropertiesService: {
-      getUserProperties: () => ({
-        getProperty: (k) => (props.has(k) ? props.get(k) : null),
-        setProperty: (k, v) => props.set(k, v),
-        deleteProperty: (k) => props.delete(k),
-      }),
+    PropertiesService: { getUserProperties: () => store(props), getScriptProperties: () => store(sprops) },
+    Utilities: {
+      sleep: (ms) => sleeps.push(ms),
+      formatDate: (d, tz, fmt) => new Date(d).toISOString(),
+      base64Encode: (bytes) => Buffer.from(bytes).toString('base64'),
     },
-    Utilities: { sleep: (ms) => sleeps.push(ms) },
+    CardService: makeCardService(),
+    GmailApp,
     console,
+    ...globals,
   });
-  for (const f of ['core.js', 'main.js']) {
+  for (const f of ['core.js', 'detect.js', 'main.js', 'auth.js', 'cards.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'), context, { filename: f });
   }
-  return { context, sheets, props, calls, sleeps, alerts, toasts, prompts, menu };
+  return { context, sheets, props, sprops, calls, sleeps, alerts, toasts, prompts, menu, gmailCalls };
 }
 
 /** Cross-realm safe copy for deepStrictEqual. */
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-module.exports = { makeEnv, plain };
+module.exports = { makeEnv, plain, cardText, cardActions, addonEvent };

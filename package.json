@@ -1,8 +1,8 @@
 {
   "name": "crossly-sheets",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Crossly for Google Sheets: pull inventory, listings, orders and sales into a spreadsheet, bulk-edit stock and prices, push them back.",
+  "description": "Crossly for Google Workspace: marketplace orders, offers and buyer messages in Gmail, items from Drive photos, the Crossly calendar, listings in Docs, and stock and price sync in Sheets.",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/crossly-dev/crossly-sheets.git" },
   "homepage": "https://github.com/crossly-dev/crossly-sheets#readme",
@@ -11,9 +11,10 @@
   "scripts": {
     "lint": "eslint .",
     "test": "node --test test/*.test.js",
-    "check": "node --check src/core.js && node --check src/main.js",
+    "check": "node --check src/core.js && node --check src/detect.js && node --check src/main.js && node --check src/auth.js && node --check src/cards.js",
     "bundle": "node scripts/bundle.js",
-    "push": "clasp push"
+    "push": "clasp push",
+    "manifest:editor": "node -e \"require('fs').copyFileSync('manifests/editor-addon.appsscript.json','appsscript.json')\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

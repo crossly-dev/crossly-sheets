@@ -2,10 +2,100 @@
   "timeZone": "Etc/UTC",
   "exceptionLogging": "STACKDRIVER",
   "runtimeVersion": "V8",
+  "dependencies": {
+    "libraries": [
+      {
+        "userSymbol": "OAuth2",
+        "libraryId": "1B7FSrk5Zi6L1rSxxTDgDEUsPzlukDsi4KGuTMorsTQHhGBzBkMun4iDF",
+        "version": "43"
+      }
+    ],
+    "enabledAdvancedServices": [
+      {
+        "userSymbol": "Drive",
+        "serviceId": "drive",
+        "version": "v3"
+      }
+    ]
+  },
   "oauthScopes": [
-    "https://www.googleapis.com/auth/spreadsheets.currentonly",
     "https://www.googleapis.com/auth/script.external_request",
-    "https://www.googleapis.com/auth/script.container.ui"
+    "https://www.googleapis.com/auth/script.locale",
+    "https://www.googleapis.com/auth/gmail.addons.execute",
+    "https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
+    "https://www.googleapis.com/auth/drive.addons.metadata.readonly",
+    "https://www.googleapis.com/auth/drive.file",
+    "https://www.googleapis.com/auth/calendar.addons.execute",
+    "https://www.googleapis.com/auth/documents.currentonly",
+    "https://www.googleapis.com/auth/spreadsheets.currentonly"
   ],
-  "urlFetchWhitelist": ["https://crossly.net/"]
+  "urlFetchWhitelist": ["https://crossly.net/"],
+  "addOns": {
+    "common": {
+      "name": "Crossly",
+      "logoUrl": "https://crossly.net/icon-192.png",
+      "useLocaleFromApp": true,
+      "layoutProperties": {
+        "primaryColor": "#10b981",
+        "secondaryColor": "#059669"
+      },
+      "homepageTrigger": {
+        "runFunction": "crosslyOnHomepage",
+        "enabled": true
+      },
+      "universalActions": [
+        { "label": "Open Crossly", "openLink": "https://crossly.net/dashboard" },
+        { "label": "Settings", "runFunction": "crosslyOnSettings" },
+        { "label": "Sign out", "runFunction": "crosslyOnSignOut" }
+      ],
+      "openLinkUrlPrefixes": [
+        "https://crossly.net/dashboard",
+        "https://crossly.net/orders",
+        "https://crossly.net/listings",
+        "https://crossly.net/inventory",
+        "https://crossly.net/inbox",
+        "https://crossly.net/offers",
+        "https://crossly.net/analytics",
+        "https://crossly.net/settings",
+        "https://crossly.net/calendar",
+        "https://crossly.net/hub",
+        "https://crossly.net/atlas/"
+      ]
+    },
+    "gmail": {
+      "contextualTriggers": [
+        {
+          "unconditional": {},
+          "onTriggerFunction": "crosslyOnGmailMessage"
+        }
+      ]
+    },
+    "drive": {
+      "homepageTrigger": {
+        "runFunction": "crosslyOnDriveHomepage",
+        "enabled": true
+      },
+      "onItemsSelectedTrigger": {
+        "runFunction": "crosslyOnDriveItemsSelected"
+      }
+    },
+    "calendar": {
+      "homepageTrigger": {
+        "runFunction": "crosslyOnCalendarHomepage",
+        "enabled": true
+      }
+    },
+    "docs": {
+      "homepageTrigger": {
+        "runFunction": "crosslyOnDocsHomepage",
+        "enabled": true
+      }
+    },
+    "sheets": {
+      "homepageTrigger": {
+        "runFunction": "crosslyOnSheetsHomepage",
+        "enabled": true
+      }
+    }
+  }
 }

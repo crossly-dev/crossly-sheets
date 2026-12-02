@@ -1,5 +1,5 @@
 /**
- * Crossly for Google Sheets — pure logic.
+ * Crossly for Google Workspace — pure logic.
  *
  * Nothing in this file touches an Apps Script global (SpreadsheetApp,
  * UrlFetchApp, PropertiesService, Utilities…). Everything that needs I/O takes
@@ -286,6 +286,214 @@ var CrosslyCore = (function () {
     return { changes: { price: edit.value } };
   }
 
+  // ── Workspace add-on helpers (cards call these; still pure) ─────────────
+
+  var WEB_BASE = 'https://crossly.net';
+
+  /**
+   * OAuth 2.0 against Crossly's authorization server (Atlas), from
+   * https://crossly.net/.well-known/oauth-authorization-server. Authorization
+   * code + PKCE (S256); `resource` names the API audience; `offline_access`
+   * returns a refresh token; `openid` is required on every request.
+   */
+  var OAUTH = {
+    authorizeUrl: 'https://crossly.net/atlas/oauth2/authorize',
+    tokenUrl: 'https://crossly.net/atlas/oauth2/token',
+    revokeUrl: 'https://crossly.net/atlas/oauth2/revoke',
+    resource: 'https://crossly.net/api/v1',
+    scopes: [
+      'openid',
+      'offline_access',
+      'inventory:read',
+      'inventory:write',
+      'listings:read',
+      'listings:write',
+      'orders:read',
+      'orders:write', // POST /v1/orders/{id}/message
+      'fulfillment:write', // POST /v1/orders/{id}/tracking
+      'inbox:read',
+      'inbox:write',
+      'sales:read',
+      'analytics:read',
+    ],
+  };
+
+  /** Carriers offered in the tracking form. The API takes any carrier name (≤ 40 chars). */
+  var CARRIERS = ['USPS', 'UPS', 'FedEx', 'DHL', 'Canada Post', 'Royal Mail', 'Australia Post', 'Evri', 'Other'];
+
+  /**
+   * Paths a card may open. appsscript.json → addOns.common.openLinkUrlPrefixes
+   * lists the same prefixes (a test keeps them in step); any other in-app
+   * `href` opens the dashboard instead of a link Google would block.
+   */
+  var LINK_PATHS = ['/dashboard', '/orders', '/listings', '/inventory', '/inbox', '/offers', '/analytics', '/settings', '/calendar', '/hub'];
+
+  function linkAllowed(path) {
+    for (var i = 0; i < LINK_PATHS.length; i += 1) {
+      var p = LINK_PATHS[i];
+      if (path === p || path.indexOf(p + '/') === 0 || path.indexOf(p + '?') === 0) return true;
+    }
+    return false;
+  }
+
+  /** In-app page for a record: the `href` a search hit carries wins, else the known route. */
+  function webUrl(type, id, href) {
+    if (href && typeof href === 'string' && href.charAt(0) === '/' && href.charAt(1) !== '/') {
+      return WEB_BASE + (linkAllowed(href) ? href : '/dashboard');
+    }
+    var e = encodeURIComponent(String(id || ''));
+    switch (type) {
+      case 'orders':
+      case 'order':
+      case 'sales':
+      case 'sale':
+        return id ? WEB_BASE + '/orders/' + e : WEB_BASE + '/orders';
+      case 'listings':
+      case 'listing':
+        return id ? WEB_BASE + '/listings/' + e + '/edit' : WEB_BASE + '/listings';
+      case 'inventory':
+        return id ? WEB_BASE + '/inventory/' + e : WEB_BASE + '/inventory';
+      case 'conversations':
+      case 'conversation':
+        return id ? WEB_BASE + '/inbox/' + e : WEB_BASE + '/inbox';
+      case 'offers':
+      case 'offer':
+        return WEB_BASE + '/offers';
+      case 'scheduled':
+        return WEB_BASE + '/listings/scheduled';
+      default:
+        return WEB_BASE + '/dashboard';
+    }
+  }
+
+  /**
+   * `GET /v1/search` → a flat list of hits, best group first. Hit objects are
+   * read defensively: { type, id, title, subtitle, href, status, amountCents, currency, imageUrl, platforms }.
+   */
+  function searchHits(body, types) {
+    var wanted = types ? String(types).split(',') : null;
+    var out = [];
+    var groups = body && Array.isArray(body.groups) ? body.groups : [];
+    groups.forEach(function (g) {
+      if (wanted && wanted.indexOf(g.type) === -1) return;
+      (Array.isArray(g.hits) ? g.hits : []).forEach(function (h) {
+        if (!h || !h.id) return;
+        out.push({
+          type: h.type || g.type,
+          id: String(h.id),
+          title: h.title || h.name || h.sku || String(h.id),
+          subtitle: h.subtitle || '',
+          href: h.href || null,
+          status: h.status || null,
+          amountCents: typeof h.amountCents === 'number' ? h.amountCents : null,
+          currency: h.currency || 'USD',
+          imageUrl: h.imageUrl || null,
+          platforms: Array.isArray(h.platforms) ? h.platforms : [],
+        });
+      });
+    });
+    return out;
+  }
+
+  function formatMoney(amount, currency) {
+    if (amount === undefined || amount === null || amount === '') return '';
+    var n = Number(amount);
+    if (!Number.isFinite(n)) return String(amount);
+    var cur = currency || 'USD';
+    var sym = cur === 'USD' ? '$' : cur === 'GBP' ? '£' : cur === 'EUR' ? '€' : cur + ' ';
+    return sym + n.toFixed(2);
+  }
+
+  function formatCents(cents, currency) {
+    if (typeof cents !== 'number') return '';
+    return formatMoney(cents / 100, currency);
+  }
+
+  /** "12.50", "$12.50", "12" → 12.5; anything else → null. */
+  function parseAmount(text) {
+    var n = Number(String(text === undefined || text === null ? '' : text).replace(/[$£€,\s]/g, ''));
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+  }
+
+  /** Drop control characters (keeping newlines and tabs) and cap the length of text echoed into a card. */
+  function clip(text, max) {
+    var raw = String(text === undefined || text === null ? '' : text);
+    var s = '';
+    for (var i = 0; i < raw.length; i += 1) {
+      var c = raw.charCodeAt(i);
+      if (c >= 32 || c === 9 || c === 10) s += raw.charAt(i);
+    }
+    s = s.trim();
+    var limit = max || 200;
+    return s.length > limit ? s.slice(0, limit - 1) + '…' : s;
+  }
+
+  /** Card text widgets render a small HTML subset, so text from the API or an email is escaped first. */
+  function escapeHtml(text) {
+    return String(text === undefined || text === null ? '' : text)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  /** A tracking number as typed: spaces removed, upper-cased, 6–60 chars. */
+  function normaliseTracking(text) {
+    var t = String(text || '').replace(/\s+/g, '').toUpperCase();
+    return /^[A-Z0-9-]{6,60}$/.test(t) ? t : null;
+  }
+
+  var MAGIC_FIELDS = ['brand', 'size', 'material', 'style', 'pattern', 'department', 'gender', 'itemType', 'sizeSystem'];
+  var CONDITIONS = ['new', 'like_new', 'good', 'fair', 'poor', 'refurbished'];
+
+  /**
+   * `POST /v1/ai/magic-listing` fields → a `POST /v1/inventory` body: an
+   * unlisted inventory item the seller lists from Crossly. (`POST /v1/listings`
+   * needs at least one platform and publishes at once, so it cannot hold a draft.)
+   * The seller's own brand / condition, when given, win over the AI's guess.
+   * The AI description goes into `notes`, the item's only free-text field.
+   */
+  function inventoryFromMagic(magic, fileNames, hints) {
+    var m = magic || {};
+    var h = hints || {};
+    var v = function (k) {
+      return m[k] && m[k].value !== undefined && m[k].value !== null && m[k].value !== '' ? m[k].value : undefined;
+    };
+    var title = v('suggestedTitle') || (fileNames && fileNames[0] ? String(fileNames[0]).replace(/\.[a-z0-9]+$/i, '') : 'Untitled item');
+    var item = { defaultTitle: clip(title, 140), quantity: 1 };
+    var price = v('suggestedPrice');
+    if (typeof price === 'number' && price > 0) item.originalPrice = Math.round(price * 100) / 100;
+    if (Array.isArray(v('colors')) && v('colors').length) item.color = v('colors').map(String);
+    if (Array.isArray(v('tags')) && v('tags').length) item.tags = v('tags').map(String);
+    MAGIC_FIELDS.forEach(function (k) {
+      if (v(k) !== undefined) item[k] = String(v(k));
+    });
+    if (h.brand) item.brand = String(h.brand).slice(0, 120);
+    var cond = h.condition || (v('condition') && String(v('condition')).toLowerCase().replace(/[\s-]+/g, '_'));
+    if (cond && CONDITIONS.indexOf(cond) !== -1) item.condition = cond;
+    if (v('description')) item.notes = 'Suggested description: ' + String(v('description'));
+    return item;
+  }
+
+  /** `POST /v1/listings/schedule` body: publish one listing at one instant. */
+  function schedulePayload(listingId, atMs) {
+    return { ids: [listingId], verb: 'publish', mode: 'at', at: new Date(atMs).toISOString() };
+  }
+
+  /** YYYY-MM-DD for an instant shifted by a UTC offset in minutes. */
+  function ymd(ms, offsetMinutes) {
+    var d = new Date(ms + (offsetMinutes || 0) * 60000);
+    var mm = String(d.getUTCMonth() + 1);
+    var dd = String(d.getUTCDate());
+    return d.getUTCFullYear() + '-' + (mm.length < 2 ? '0' + mm : mm) + '-' + (dd.length < 2 ? '0' + dd : dd);
+  }
+
+  /** `GET /v1/calendar` window: today through `days - 1` days ahead, in the user's day boundaries. */
+  function calendarWindow(nowMs, offsetMinutes, days) {
+    var span = days || 7;
+    return { from: ymd(nowMs, offsetMinutes), to: ymd(nowMs + (span - 1) * 86400000, offsetMinutes) };
+  }
+
   return {
     BASE_URL: BASE_URL,
     PAGE_LIMIT: PAGE_LIMIT,
@@ -311,6 +519,23 @@ var CrosslyCore = (function () {
     chunk: chunk,
     stockPayloads: stockPayloads,
     pricePayload: pricePayload,
+    WEB_BASE: WEB_BASE,
+    OAUTH: OAUTH,
+    CARRIERS: CARRIERS,
+    LINK_PATHS: LINK_PATHS,
+    linkAllowed: linkAllowed,
+    webUrl: webUrl,
+    searchHits: searchHits,
+    formatMoney: formatMoney,
+    formatCents: formatCents,
+    parseAmount: parseAmount,
+    clip: clip,
+    escapeHtml: escapeHtml,
+    normaliseTracking: normaliseTracking,
+    inventoryFromMagic: inventoryFromMagic,
+    schedulePayload: schedulePayload,
+    ymd: ymd,
+    calendarWindow: calendarWindow,
   };
 })();
 

@@ -147,3 +147,86 @@ test('pricePayload and snapshotOf', () => {
   assert.deepEqual(core.pricePayload({ id: 'a', value: 24.99 }), { changes: { price: 24.99 } });
   assert.deepEqual(core.snapshotOf([{ id: 'a', price: '1.00' }, { id: 'b' }, {}], 'price'), { a: '1.00', b: '' });
 });
+
+test('webUrl: known routes, search-hit hrefs, and unknown paths fall back to the dashboard', () => {
+  assert.equal(core.webUrl('orders', 'o-1'), 'https://crossly.net/orders/o-1');
+  assert.equal(core.webUrl('listings', 'l 1'), 'https://crossly.net/listings/l%201/edit');
+  assert.equal(core.webUrl('conversations', 'c1'), 'https://crossly.net/inbox/c1');
+  assert.equal(core.webUrl('offers', 'x'), 'https://crossly.net/offers');
+  assert.equal(core.webUrl(), 'https://crossly.net/dashboard');
+  assert.equal(core.webUrl('orders', 'o', '/orders/o?tab=ship'), 'https://crossly.net/orders/o?tab=ship');
+  assert.equal(core.webUrl(null, null, '/secret-place/1'), 'https://crossly.net/dashboard');
+  assert.equal(core.webUrl(null, null, '//evil.example/x'), 'https://crossly.net/dashboard');
+});
+
+test('searchHits flattens groups, keeps the group type, filters by type', () => {
+  const body = {
+    groups: [
+      { type: 'orders', total: 1, hits: [{ id: 'o1', title: 'Order 1', amountCents: 1250, href: '/orders/o1' }] },
+      { type: 'listings', total: 1, hits: [{ id: 'l1', title: 'Jacket', platforms: ['ebay'] }, { title: 'no id' }] },
+    ],
+  };
+  const hits = core.searchHits(body);
+  assert.deepEqual(
+    hits.map((h) => [h.type, h.id, h.title, h.amountCents]),
+    [
+      ['orders', 'o1', 'Order 1', 1250],
+      ['listings', 'l1', 'Jacket', null],
+    ],
+  );
+  assert.equal(core.searchHits(body, 'listings').length, 1);
+  assert.deepEqual(core.searchHits(null), []);
+});
+
+test('money, amounts, tracking numbers, escaping', () => {
+  assert.equal(core.formatMoney('12.5'), '$12.50');
+  assert.equal(core.formatMoney(3, 'GBP'), '£3.00');
+  assert.equal(core.formatCents(1999), '$19.99');
+  assert.equal(core.parseAmount('$1,234.567'), 1234.57);
+  assert.equal(core.parseAmount('0'), null);
+  assert.equal(core.normaliseTracking(' 9400 1000 0000 0000 0000 00 '), '9400100000000000000000');
+  assert.equal(core.normaliseTracking('abc'), null);
+  assert.equal(core.escapeHtml('<b>"x" & y</b>'), '&lt;b&gt;&quot;x&quot; &amp; y&lt;/b&gt;');
+  assert.equal(core.clip('a\u0001b', 10), 'ab');
+  assert.equal(core.clip('abcdef', 4), 'abc…');
+});
+
+test('inventoryFromMagic: AI fields → POST /v1/inventory body; seller hints win', () => {
+  const magic = {
+    suggestedTitle: { value: 'Levi 501 Jeans', confidence: 0.9 },
+    description: { value: 'Classic fit.', confidence: 0.8 },
+    suggestedPrice: { value: 34.999, confidence: 0.6 },
+    brand: { value: 'Levi', confidence: 0.9 },
+    condition: { value: 'Like New', confidence: 0.5 },
+    colors: { value: ['blue'], confidence: 0.9 },
+    size: { value: '32', confidence: 0.4 },
+    category: { value: 'Jeans', confidence: 0.9 },
+  };
+  assert.deepEqual(core.inventoryFromMagic(magic, ['IMG_1.jpg']), {
+    defaultTitle: 'Levi 501 Jeans',
+    quantity: 1,
+    originalPrice: 35,
+    color: ['blue'],
+    brand: 'Levi',
+    size: '32',
+    condition: 'like_new',
+    notes: 'Suggested description: Classic fit.',
+  });
+  const hinted = core.inventoryFromMagic(magic, [], { brand: "Levi's", condition: 'good' });
+  assert.equal(hinted.brand, "Levi's");
+  assert.equal(hinted.condition, 'good');
+  assert.equal(core.inventoryFromMagic({}, ['IMG_2.HEIC']).defaultTitle, 'IMG_2');
+});
+
+test('schedule payload and calendar window', () => {
+  assert.deepEqual(core.schedulePayload('l1', Date.UTC(2026, 11, 5, 15, 0)), { ids: ['l1'], verb: 'publish', mode: 'at', at: '2026-12-05T15:00:00.000Z' });
+  // 2026-12-02 03:00Z is still 2026-12-01 in New York (UTC-5)
+  assert.deepEqual(core.calendarWindow(Date.UTC(2026, 11, 2, 3, 0), -300, 7), { from: '2026-12-01', to: '2026-12-07' });
+});
+
+test('OAuth config: Atlas endpoints, API resource, openid + offline_access requested', () => {
+  assert.equal(core.OAUTH.authorizeUrl, 'https://crossly.net/atlas/oauth2/authorize');
+  assert.equal(core.OAUTH.tokenUrl, 'https://crossly.net/atlas/oauth2/token');
+  assert.equal(core.OAUTH.resource, 'https://crossly.net/api/v1');
+  for (const s of ['openid', 'offline_access', 'orders:read', 'fulfillment:write', 'inbox:write', 'listings:write']) assert.ok(core.OAUTH.scopes.includes(s), s);
+});

@@ -7,7 +7,16 @@ const appsScriptGlobals = {
   UrlFetchApp: 'readonly',
   PropertiesService: 'readonly',
   Utilities: 'readonly',
+  CardService: 'readonly',
+  GmailApp: 'readonly',
+  DocumentApp: 'readonly',
+  Drive: 'readonly',
+  OAuth2: 'readonly',
+  CacheService: 'readonly',
+  LockService: 'readonly',
+  HtmlService: 'readonly',
   CrosslyCore: 'readonly',
+  CrosslyDetect: 'readonly',
   module: 'readonly',
 };
 
