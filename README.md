@@ -1,9 +1,45 @@
-# Crossly for Google Workspace
+<p align="center">
+  <a href="https://crossly.net"><img src="https://crossly.net/logo.png" alt="Crossly" height="64"></a>
+</p>
+<h1 align="center">Crossly for Google Workspace</h1>
+<p align="center">Google Workspace add-on for Crossly: a Crossly side panel in Gmail, Drive, Calendar, Docs and Sheets for resellers.</p>
+<p align="center">
+  <a href="https://crossly.net"><img src="https://raw.githubusercontent.com/crossly-dev/.github/main/badges/official-integration.svg" alt="Official Crossly integration" height="28"></a><br>
+  <a href="https://github.com/crossly-dev/crossly-sheets/actions/workflows/ci.yml"><img src="https://github.com/crossly-dev/crossly-sheets/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/crossly-dev/crossly-sheets/releases"><img src="https://img.shields.io/github/v/release/crossly-dev/crossly-sheets" alt="Release"></a>
+  <a href="https://developers.google.com/apps-script"><img src="https://img.shields.io/badge/Apps%20Script-V8-4285F4" alt="Apps Script V8"></a>
+  <a href="https://github.com/crossly-dev/crossly-sheets/blob/main/LICENSE"><img src="https://img.shields.io/github/license/crossly-dev/crossly-sheets" alt="License"></a>
+</p>
+<p align="center">
+  <a href="https://crossly.net/docs">Docs</a> ·
+  <a href="https://crossly.net/docs/api-quickstart">Guide</a> ·
+  <a href="https://crossly.net/register">Free account</a> ·
+  <a href="https://github.com/crossly-dev">All Crossly repos</a>
+</p>
 
-[![CI](https://github.com/crossly-dev/crossly-sheets/actions/workflows/ci.yml/badge.svg)](https://github.com/crossly-dev/crossly-sheets/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/crossly-dev/crossly-sheets)](https://github.com/crossly-dev/crossly-sheets/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Apps Script V8](https://img.shields.io/badge/Apps%20Script-V8-4285F4)](https://developers.google.com/apps-script)
+## Quick start
+
+You need Node 20+ and a Google account.
+
+1. Install clasp and log in: `npm install -g @google/clasp`, then `clasp login`. If you have never used the Apps
+   Script API, enable it once at <https://script.google.com/home/usersettings>.
+2. Get the code: `git clone https://github.com/crossly-dev/crossly-sheets.git`, or download a release zip. Each zip
+   carries a build-provenance attestation, which you can check with
+   `gh attestation verify crossly-sheets-v0.1.0.zip -R crossly-dev/crossly-sheets`.
+3. Create a **standalone** Apps Script project (a Workspace add-on is not bound to a file):
+   ```bash
+   clasp create --type standalone --title "Crossly for Google Workspace" --rootDir .
+   ```
+   Or copy `.clasp.json.example` to `.clasp.json` and put an existing script ID in it.
+4. `clasp push`. `.claspignore` limits the push to `appsscript.json` and `src/`. The manifest pulls in the OAuth2
+   library and the Advanced Drive service by itself.
+5. Optional: set the script property `CROSSLY_OAUTH_CLIENT_ID` (see
+   [client registration](#oauth-client-registration-one-time-by-a-crossly-admin)). Without it, sign-in uses
+   personal access tokens.
+6. In the Apps Script editor, go to **Deploy → Test deployments → Install** (Google Workspace add-on). Then reload
+   Gmail, Drive, Calendar, Docs or Sheets and open the Crossly icon in the side panel.
+
+## Overview
 
 A Google Workspace add-on for [Crossly](https://crossly.net), the multi-marketplace crossposting platform for
 resellers. One Apps Script project and one Google Workspace Marketplace listing give you a Crossly side panel in
@@ -26,7 +62,8 @@ orders and inventory. The **⋮** menu has **Open Crossly**, **Settings** and **
 - [What it does in each app](#what-it-does-in-each-app)
 - [Scopes](#scopes)
 - [API operations used](#api-operations-used)
-- [Install and develop with clasp](#install-and-develop-with-clasp)
+- [Quick start](#quick-start)
+- [Code layout and deployment](#code-layout-and-deployment)
 - [Editor add-on vs Workspace add-on](#editor-add-on-vs-workspace-add-on)
 - [Publishing to the Google Workspace Marketplace](#publishing-to-the-google-workspace-marketplace)
 - [Rate limits](#rate-limits)
@@ -185,7 +222,7 @@ and the Marketplace SDK.
 
 | Scope | Sensitivity | Why |
 | --- | --- | --- |
-| `https://www.googleapis.com/auth/script.external_request` | — | Calls the Crossly API and Crossly's OAuth token endpoint. `urlFetchWhitelist` limits it to `https://crossly.net/`. |
+| `https://www.googleapis.com/auth/script.external_request` | - | Calls the Crossly API and Crossly's OAuth token endpoint. `urlFetchWhitelist` limits it to `https://crossly.net/`. |
 | `https://www.googleapis.com/auth/script.locale` | Non-sensitive | Shows Crossly calendar entries and scheduling times in the user's own time zone. |
 | `https://www.googleapis.com/auth/gmail.addons.execute` | Non-sensitive | Required for any Gmail add-on to run its contextual trigger. |
 | `https://www.googleapis.com/auth/gmail.addons.current.message.readonly` | Sensitive | Reads the sender, subject and body of the one message the user has open, to recognise marketplace sale, offer and buyer emails and find the matching Crossly order. It does not read any other mail and never stores or sends message content anywhere. |
@@ -243,27 +280,7 @@ These features were cut down or left out because the API has no endpoint for the
 - **Scopes in the OpenAPI spec.** Operations don't declare the scope they need. The scope column above comes from
   the API source and may be incomplete for `/v1/search`, `/v1/calendar` and `/v1/listings/schedule`.
 
-## Install and develop with clasp
-
-You need Node 20+ and a Google account.
-
-1. Install clasp and log in: `npm install -g @google/clasp`, then `clasp login`. If you have never used the Apps
-   Script API, enable it once at <https://script.google.com/home/usersettings>.
-2. Get the code: `git clone https://github.com/crossly-dev/crossly-sheets.git`, or download a release zip. Each zip
-   carries a build-provenance attestation, which you can check with
-   `gh attestation verify crossly-sheets-v0.2.0.zip -R crossly-dev/crossly-sheets`.
-3. Create a **standalone** Apps Script project (a Workspace add-on is not bound to a file):
-   ```bash
-   clasp create --type standalone --title "Crossly for Google Workspace" --rootDir .
-   ```
-   Or copy `.clasp.json.example` to `.clasp.json` and put an existing script ID in it.
-4. `clasp push`. `.claspignore` limits the push to `appsscript.json` and `src/`. The manifest pulls in the OAuth2
-   library and the Advanced Drive service by itself.
-5. Optional: set the script property `CROSSLY_OAUTH_CLIENT_ID` (see
-   [client registration](#oauth-client-registration-one-time-by-a-crossly-admin)). Without it, sign-in uses
-   personal access tokens.
-6. In the Apps Script editor, go to **Deploy → Test deployments → Install** (Google Workspace add-on). Then reload
-   Gmail, Drive, Calendar, Docs or Sheets and open the Crossly icon in the side panel.
+## Code layout and deployment
 
 ### Code layout
 
@@ -332,7 +349,7 @@ The editor variant has the original three scopes (`spreadsheets.currentonly`, `s
 ## Publishing to the Google Workspace Marketplace
 
 Publishing happens in Google's consoles, once per listing. The store copy and screenshot plan are in
-[MARKETPLACE.md](MARKETPLACE.md).
+[MARKETPLACE.md](https://github.com/crossly-dev/crossly-sheets/blob/main/MARKETPLACE.md).
 
 ### 1. Google Cloud project
 
@@ -398,7 +415,7 @@ Google wants one unlisted YouTube video, 2 to 4 minutes long, in English or with
 
 ### 6. Marketplace SDK → Store listing
 
-Copy everything here from [MARKETPLACE.md](MARKETPLACE.md).
+Copy everything here from [MARKETPLACE.md](https://github.com/crossly-dev/crossly-sheets/blob/main/MARKETPLACE.md).
 
 - [ ] App name, short description (200 characters at most), detailed description, category, and the
       Gmail / Drive / Calendar / Docs / Sheets "works with" flags.
@@ -449,4 +466,14 @@ panel may stop part-way. The rows that didn't go out still differ from the snaps
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/crossly-dev/crossly-sheets/blob/main/LICENSE)
+
+---
+
+<p align="center">
+  <a href="https://crossly.net"><img src="https://raw.githubusercontent.com/crossly-dev/.github/main/badges/crossly.svg" alt="Crossly"></a>
+</p>
+<p align="center">
+  <b>Crossly</b>: list once, sell everywhere.<br>
+  <a href="https://crossly.net">Website</a> · <a href="https://crossly.net/docs">API docs</a> · <a href="https://github.com/crossly-dev/crossly-sdk">SDK</a> · <a href="https://github.com/crossly-dev/crossly-cli">CLI</a> · <a href="https://github.com/crossly-dev/crossly-mcp">MCP</a> · <a href="https://github.com/crossly-dev">All repos</a>
+</p>
