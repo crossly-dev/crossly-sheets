@@ -92,7 +92,7 @@ The add-on supports two sign-in methods.
    own UserProperties. Crossly rotates refresh tokens, and the library refreshes under a user lock.
    **Sign out** revokes the refresh token and deletes it.
 
-2. **Personal Access Token (fallback).** Paste a `crossly_pat_…` token from Crossly → **Settings → API tokens**.
+2. **Personal Access Token (fallback).** Paste a `crossly_pat_…` token from Crossly → **Settings → API & developers → Personal Access Tokens**.
    It is checked with `GET /v1/me` before it is saved to the user's UserProperties. The token is never written to a
    cell, document, card, log or document property, and **Sign out** deletes it.
 
@@ -101,7 +101,7 @@ or document cannot read them.
 
 ### OAuth client registration (one time, by a Crossly admin)
 
-Create the client in Crossly under **Settings → Developers → Apps → New**
+Create the client in Crossly under **Settings → API & developers → OAuth apps → New app**
 (<https://crossly.net/settings/developers/apps/new>):
 
 - **Name:** Crossly for Google Workspace
